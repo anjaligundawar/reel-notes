@@ -7,46 +7,80 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/favicon.png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<meta name="theme-color" content="#c2410c">
+<meta name="theme-color" content="#F5EFE2">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Reel Notes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=Quicksand:wght@500;600;700&family=Noto+Serif+JP:wght@600;700&display=swap" rel="stylesheet">
 <script src="/vendor/marked.min.js"></script>
 <script src="/vendor/purify.min.js"></script>
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
-<div id="app">
-  <div id="banner" class="banner" hidden><div class="spin"></div><span id="bannerText"></span></div>
-  <main id="view"></main>
-</div>
+<div id="phone-frame">
+  <div id="app-shell">
+    <div class="trim left" aria-hidden="true"></div>
+    <div class="trim right" aria-hidden="true"></div>
 
-<button id="fab" class="fab" aria-label="Add a reel">+</button>
+    <div class="poster-card">
+      <!-- decorative poster layer: mist ribbons, blossoms, pixel brackets -->
+      <svg class="poster-deco" viewBox="0 0 360 780" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M-20 520 C 60 470, 120 560, 200 510 S 330 470, 390 520 L 390 560 C 320 520, 260 600, 180 560 S 40 540, -20 580 Z"
+              fill="rgba(245,239,226,0.14)" stroke="rgba(245,239,226,0.65)" stroke-width="1.5"/>
+        <path d="M-20 640 C 80 600, 150 690, 240 640 S 350 610, 390 650"
+              fill="none" stroke="rgba(245,239,226,0.65)" stroke-width="1.5"/>
+        <path d="M-20 250 C 50 220, 110 280, 170 250"
+              fill="none" stroke="rgba(245,239,226,0.5)" stroke-width="1.5"/>
+      </svg>
+      <div class="blossoms" aria-hidden="true">
+        <i class="blossom b1"></i><i class="blossom b2"></i><i class="blossom b3"></i><i class="blossom b4"></i>
+      </div>
+      <div class="bracket bl" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="bracket br" aria-hidden="true"><i></i><i></i><i></i></div>
 
-<div id="sheet" class="sheet" hidden>
-  <div class="sheet-backdrop" data-close></div>
-  <form id="form" class="sheet-card">
-    <div class="sheet-handle"></div>
-    <h2>Add a reel</h2>
-    <label for="url">Reel link</label>
-    <div class="urlrow">
-      <input id="url" type="url" inputmode="url" placeholder="https://www.instagram.com/reel/…" autocomplete="off">
-      <button class="btn ghost" id="paste" type="button">Paste</button>
+      <div id="banner" class="banner" hidden><span class="spin"></span><span id="bannerText"></span></div>
+      <main id="view" class="screen"></main>
+      <button id="fab" class="fab" aria-label="Add a reel">＋</button>
     </div>
-    <div class="or">or</div>
-    <div id="drop" class="drop" tabindex="0">Choose a saved video</div>
-    <input id="file" type="file" accept="video/*" hidden>
-    <details class="more">
-      <summary>Add the caption (optional)</summary>
-      <textarea id="caption" placeholder="Paste the reel's caption"></textarea>
-    </details>
-    <button class="btn primary wide" id="go" type="submit">Make notes</button>
-    <div class="error" id="formError" hidden></div>
-  </form>
+
+    <svg id="washi-grain" width="100%" height="100%" aria-hidden="true">
+      <filter id="softWashiFilter">
+        <feTurbulence type="fractalNoise" baseFrequency="0.82" numOctaves="3" stitchTiles="stitch"/>
+        <feColorMatrix type="saturate" values="0"/>
+      </filter>
+      <rect width="100%" height="100%" filter="url(#softWashiFilter)"/>
+    </svg>
+
+    <div id="sheet" class="sheet" hidden>
+      <div class="sheet-backdrop" data-close></div>
+      <form id="form" class="sheet-card">
+        <div class="sheet-handle"></div>
+        <div class="sheet-title"><span class="sage-pill">New reel</span></div>
+        <label for="url">Reel link</label>
+        <div class="urlrow">
+          <input id="url" type="url" inputmode="url" placeholder="https://www.instagram.com/reel/…" autocomplete="off">
+          <button class="pill-btn mint" id="paste" type="button">Paste</button>
+        </div>
+        <div class="or">or</div>
+        <div id="drop" class="drop" tabindex="0">Choose a saved video</div>
+        <input id="file" type="file" accept="video/*" hidden>
+        <details class="more">
+          <summary>Add the caption (optional)</summary>
+          <textarea id="caption" placeholder="Paste the reel's caption"></textarea>
+        </details>
+        <button class="pill-btn sage wide" id="go" type="submit">Make notes</button>
+        <div class="error" id="formError" hidden></div>
+      </form>
+    </div>
+
+    <div id="toast" class="toast" hidden></div>
+  </div>
 </div>
 
-<div id="toast" class="toast" hidden></div>
-
+<input id="photoInput" type="file" accept="image/*" hidden>
 <script src="/app.js"></script>
 </body>
 </html>

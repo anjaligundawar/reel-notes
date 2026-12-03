@@ -45,6 +45,11 @@ class LocalStore:
             (d / name).write_bytes(data)
         (d / "reel.json").write_text(json.dumps(reel, ensure_ascii=False), encoding="utf-8")
 
+    def put_image(self, rid: str, name: str, data: bytes) -> None:
+        d = self._dir(rid)
+        d.mkdir(parents=True, exist_ok=True)
+        (d / Path(name).name).write_bytes(data)
+
     def list_reels(self) -> list[dict]:
         out = []
         for f in (self.root / "reels").glob("*/reel.json"):
@@ -102,14 +107,17 @@ class SupabaseStore:
         return r
 
     # reels
+    def put_image(self, rid: str, name: str, data: bytes) -> None:
+        r = self.http.post(
+            f"{self.url}/storage/v1/object/{self.BUCKET}/{rid}/{Path(name).name}",
+            data=data, headers={"Content-Type": "image/jpeg", "x-upsert": "true"}, timeout=60,
+        )
+        if r.status_code >= 400:
+            raise RuntimeError(f"Supabase storage error {r.status_code}: {r.text[:300]}")
+
     def save_reel(self, reel: dict, images: dict[str, bytes]) -> None:
         for name, data in images.items():
-            r = self.http.post(
-                f"{self.url}/storage/v1/object/{self.BUCKET}/{reel['id']}/{name}",
-                data=data, headers={"Content-Type": "image/jpeg", "x-upsert": "true"}, timeout=60,
-            )
-            if r.status_code >= 400:
-                raise RuntimeError(f"Supabase storage error {r.status_code}: {r.text[:300]}")
+            self.put_image(reel["id"], name, data)
         row = {"id": reel["id"], "created_at": reel["created_at"], "folder": reel["folder"],
                "title": reel["title"], "data": reel}
         self._rest("POST", "reels", json=row, headers={"Prefer": "resolution=merge-duplicates"})

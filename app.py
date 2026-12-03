@@ -190,6 +190,31 @@ def update_reel(rid: str, changes: dict = Body(...)):
     return reel
 
 
+@app.post("/api/reels/{rid}/pictures")
+async def add_picture(rid: str, image: UploadFile = File(...), caption: str = Form("")):
+    """Your own photo for a reel. The page shrinks it to a JPEG before uploading."""
+    reel = store.get_reel(rid)
+    if not reel:
+        raise HTTPException(404, "Not found")
+    data = await image.read()
+    if len(data) > 8 * 1024 * 1024:
+        raise HTTPException(413, "That photo is too big.")
+    if not data.startswith(b"\xff\xd8"):
+        raise HTTPException(400, "Please upload a JPEG photo.")
+    name = f"user{uuid.uuid4().hex[:8]}.jpg"
+    store.put_image(rid, name, data)
+    pics = reel.get("pictures", []) + [{"file": name, "caption": caption.strip()[:120], "mine": True}]
+    return store.update_reel(rid, {"pictures": pics})
+
+
+@app.delete("/api/reels/{rid}/pictures/{name}")
+def remove_picture(rid: str, name: str):
+    reel = store.get_reel(rid)
+    if not reel:
+        raise HTTPException(404, "Not found")
+    return store.update_reel(rid, {"pictures": [p for p in reel.get("pictures", []) if p["file"] != name]})
+
+
 @app.delete("/api/reels/{rid}")
 def delete_reel(rid: str):
     store.delete_reel(rid)
@@ -222,15 +247,30 @@ def reel_image(rid: str, name: str):
 # ---------------------------------------------------------------- profile
 
 
+EMPTY_PROFILE = {"name": "", "instagram": "", "bio": ["", "", ""], "avatar": ""}
+
+
 @app.get("/api/profile")
 def get_profile():
-    return store.get_setting("profile", None) or {"name": "", "instagram": ""}
+    return {**EMPTY_PROFILE, **(store.get_setting("profile", None) or {})}
 
 
 @app.put("/api/profile")
 def put_profile(profile: dict = Body(...)):
-    handle = re.sub(r"[^a-zA-Z0-9._]", "", str(profile.get("instagram", "")).replace("@", ""))[:30]
-    value = {"name": str(profile.get("name", "")).strip()[:40], "instagram": handle}
+    current = get_profile()
+    value = dict(current)
+    if "name" in profile:
+        value["name"] = str(profile["name"]).strip()[:40]
+    if "instagram" in profile:
+        value["instagram"] = re.sub(r"[^a-zA-Z0-9._]", "", str(profile["instagram"]).replace("@", ""))[:30]
+    if "bio" in profile and isinstance(profile["bio"], list):
+        value["bio"] = [str(b).strip()[:140] for b in profile["bio"][:3]] + [""] * (3 - len(profile["bio"][:3]))
+    if "avatar" in profile:
+        av = str(profile["avatar"])
+        # small JPEG data URL made by the page (256 px), or "" to go back to the kitsune
+        if av and (not av.startswith("data:image/jpeg;base64,") or len(av) > 200_000):
+            raise HTTPException(400, "Avatar must be a small JPEG.")
+        value["avatar"] = av
     store.set_setting("profile", value)
     return value
 

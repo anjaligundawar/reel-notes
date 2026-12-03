@@ -13,6 +13,11 @@ what was said, what was shown on screen, the caption, and a list of every link, 
 5. Claude also picks a **folder** (Recipe, Decoration, Tech, Fitness, or a new one when nothing fits) and the
    1–4 **key pictures** worth keeping. Everything is saved to Supabase.
 
+The look is the **Pastel Kitsune Spirit Card** theme (sage-jade and dusty rose sunburst poster, cream paper, cocoa-plum
+linework; Cormorant Garamond, Quicksand and Noto Serif JP fonts). On a computer it shows inside a phone frame;
+on your phone it fills the screen. You can also add your own photos to any reel, set a profile picture,
+and fill in three bio rows (link, current focus, location) on the profile.
+
 The app has three screens: **folders** (home), a **reel page** (notes, steps, links, pictures, link back to
 Instagram, move to another folder) and your **profile** (@username linking to Instagram, all reels newest first).
 
