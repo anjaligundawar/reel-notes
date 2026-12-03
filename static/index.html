@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Reel Notes</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#c2410c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Reel Notes">
+<script src="/vendor/marked.min.js"></script>
+<script src="/vendor/purify.min.js"></script>
+<style>
+  :root {
+    --bg: #f7f6f3; --card: #ffffff; --text: #1d1c1a; --muted: #6b6862;
+    --border: #e4e1da; --accent: #c2410c; --accent-soft: #fdeee6; --code: #f1efea; --err: #b42318;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #151413; --card: #1e1d1b; --text: #ecebe7; --muted: #a19d95;
+      --border: #34322e; --accent: #fb923c; --accent-soft: #3a2417; --code: #2a2825; --err: #f97066;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 820px; margin: 0 auto;
+         padding: calc(24px + env(safe-area-inset-top)) 16px calc(64px + env(safe-area-inset-bottom)); }
+  .urlrow { display: flex; gap: 8px; }
+  .urlrow input { flex: 1; min-width: 0; }
+  .ghost.paste { white-space: nowrap; }
+  h1.app { font-size: 26px; margin: 0 0 4px; letter-spacing: -0.02em; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px; }
+  label { display: block; font-weight: 600; font-size: 14px; margin-bottom: 6px; }
+  input[type=url], textarea { font-size: 16px; } /* no iOS zoom on focus */
+  input[type=url], textarea { width: 100%; padding: 12px 14px; border: 1px solid var(--border);
+         border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; }
+  textarea { min-height: 64px; resize: vertical; }
+  .or { text-align: center; color: var(--muted); font-size: 13px; margin: 14px 0; }
+  .drop { border: 1.5px dashed var(--border); border-radius: 10px; padding: 18px; text-align: center;
+          color: var(--muted); cursor: pointer; }
+  .drop.has { border-color: var(--accent); color: var(--text); background: var(--accent-soft); }
+  .row { margin-top: 16px; }
+  details.more summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+  button, .ghost { -webkit-tap-highlight-color: transparent; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 10px; padding: 12px 18px; cursor: pointer; }
+  .primary { background: var(--accent); color: #fff; width: 100%; margin-top: 18px; }
+  .primary:disabled { opacity: .6; cursor: default; }
+  .ghost { background: transparent; border: 1px solid var(--border); color: var(--text); padding: 8px 12px; font-size: 14px; }
+  .status { display: none; margin-top: 18px; align-items: center; gap: 10px; color: var(--muted); }
+  .status.on { display: flex; }
+  .spin { width: 16px; height: 16px; border: 2px solid var(--border); border-top-color: var(--accent);
+          border-radius: 50%; animation: r 0.8s linear infinite; }
+  @keyframes r { to { transform: rotate(360deg); } }
+  .error { color: var(--err); margin-top: 14px; display: none; white-space: pre-wrap; }
+  #result { display: none; margin-top: 24px; }
+  .toolbar { display: flex; gap: 8px; justify-content: flex-end; margin-bottom: 10px; flex-wrap: wrap; }
+  .notes h1 { font-size: 22px; margin-top: 0; }
+  .notes h2 { font-size: 17px; margin-top: 24px; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
+  .notes a { color: var(--accent); word-break: break-word; }
+  .notes code { background: var(--code); padding: 1px 5px; border-radius: 4px; font-size: 0.92em; }
+  .notes pre { background: var(--code); padding: 12px; border-radius: 8px; overflow-x: auto; }
+  .notes pre code { padding: 0; }
+  .notes details { margin-top: 20px; color: var(--muted); font-size: 14px; }
+  h3.hist { font-size: 15px; margin: 32px 0 8px; color: var(--muted); }
+  #history a { display: block; padding: 8px 0; border-bottom: 1px solid var(--border);
+               color: var(--text); text-decoration: none; }
+  #history a:hover { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1 class="app">Reel Notes</h1>
+  <p class="sub">Paste an Instagram reel link or upload the video. You'll get clean notes plus every link and resource mentioned.</p>
+
+  <form id="form" class="card">
+    <label for="url">Reel link</label>
+    <div class="urlrow">
+      <input id="url" name="url" type="url" inputmode="url" placeholder="https://www.instagram.com/reel/…" autocomplete="off">
+      <button class="ghost paste" id="paste" type="button">Paste</button>
+    </div>
+
+    <div class="or">or</div>
+
+    <div id="drop" class="drop" tabindex="0">Drop a video here or tap to choose a file</div>
+    <input id="file" name="video" type="file" accept="video/*" hidden>
+
+    <div class="row">
+      <details class="more">
+        <summary>Add the caption (optional, helps with uploads)</summary>
+        <div class="row"><textarea id="caption" name="caption" placeholder="Paste the reel's caption or description"></textarea></div>
+      </details>
+    </div>
+
+    <button class="primary" id="go" type="submit">Make notes</button>
+    <div class="status" id="status"><div class="spin"></div><span id="stage">Starting</span></div>
+    <div class="error" id="error"></div>
+  </form>
+
+  <section id="result">
+    <div class="toolbar">
+      <button class="ghost" id="share" type="button" hidden>Share</button>
+      <button class="ghost" id="copy" type="button">Copy</button>
+      <a class="ghost" id="download" style="text-decoration:none;border-radius:10px">Download .md</a>
+    </div>
+    <article class="card notes" id="notes"></article>
+  </section>
+
+  <h3 class="hist">Saved notes</h3>
+  <div id="history"></div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let currentMd = "";
+
+// Optional password gate (only used when the server sets APP_PASSWORD).
+let pw = "";
+try { pw = localStorage.getItem("reelnotes_pw") || ""; } catch {}
+async function api(path, opts = {}) {
+  opts.headers = { ...(opts.headers || {}), "x-app-password": pw };
+  let r = await fetch(path, opts);
+  if (r.status === 401) {
+    const entered = window.prompt("Password for Reel Notes");
+    if (entered === null) throw new Error("Password needed.");
+    pw = entered;
+    try { localStorage.setItem("reelnotes_pw", pw); } catch {}
+    opts.headers["x-app-password"] = pw;
+    r = await fetch(path, opts);
+    if (r.status === 401) throw new Error("Wrong password.");
+  }
+  return r;
+}
+
+const drop = $("drop"), fileInput = $("file");
+drop.onclick = () => fileInput.click();
+drop.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") fileInput.click(); };
+drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("has"); };
+drop.ondragleave = () => { if (!fileInput.files.length) drop.classList.remove("has"); };
+drop.ondrop = (e) => { e.preventDefault(); fileInput.files = e.dataTransfer.files; showFile(); };
+fileInput.onchange = showFile;
+function showFile() {
+  const f = fileInput.files[0];
+  drop.textContent = f ? `🎬 ${f.name}` : "Drop a video here or tap to choose a file";
+  drop.classList.toggle("has", !!f);
+}
+
+function render(md, file) {
+  currentMd = md;
+  $("notes").innerHTML = DOMPurify.sanitize(marked.parse(md));
+  $("notes").querySelectorAll("a").forEach(a => { a.target = "_blank"; a.rel = "noopener"; });
+  $("download").href = file ? `/api/notes/${encodeURIComponent(file)}?pw=${encodeURIComponent(pw)}` : "#";
+  $("result").style.display = "block";
+}
+
+$("copy").onclick = async () => {
+  try { await navigator.clipboard.writeText(currentMd); $("copy").textContent = "Copied"; }
+  catch { $("copy").textContent = "Copy failed"; }
+  setTimeout(() => $("copy").textContent = "Copy", 1500);
+};
+
+$("paste").onclick = async () => {
+  try { const t = await navigator.clipboard.readText(); const u = findUrl(t); $("url").value = u || t.trim(); }
+  catch { $("url").focus(); }
+};
+
+if (navigator.share) {
+  $("share").hidden = false;
+  $("share").onclick = () => navigator.share({ title: currentMd.split("\n")[0].replace(/^#\s*/, ""), text: currentMd }).catch(() => {});
+}
+
+function findUrl(text) {
+  const m = (text || "").match(/https?:\/\/[^\s"'<>]+/g) || [];
+  return m.find(u => /instagram\.com|instagr\.am/.test(u)) || m[0] || "";
+}
+
+$("form").onsubmit = async (e) => {
+  e.preventDefault();
+  $("error").style.display = "none";
+  const fd = new FormData();
+  fd.append("url", $("url").value.trim());
+  fd.append("caption", $("caption").value);
+  if (fileInput.files[0]) fd.append("video", fileInput.files[0]);
+  if (!$("url").value.trim() && !fileInput.files[0]) return showError("Paste a reel link or choose a video file.");
+
+  $("go").disabled = true;
+  $("status").classList.add("on");
+  $("stage").textContent = fileInput.files[0] ? "Uploading video" : "Starting";
+  try {
+    const r = await api("/api/process", { method: "POST", body: fd });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.detail || "Something went wrong");
+    try { localStorage.setItem("reelnotes_job", j.id); } catch {}
+    await poll(j.id);
+  } catch (err) { showError(err.message); }
+  finally { $("go").disabled = false; $("status").classList.remove("on"); }
+};
+
+async function poll(id) {
+  while (true) {
+    await new Promise(r => setTimeout(r, 1500));
+    const res = await api(`/api/jobs/${id}`);
+    if (res.status === 404) { try { localStorage.removeItem("reelnotes_job"); } catch {} throw new Error("That job was lost (the server restarted). Please try again."); }
+    const j = await res.json();
+    if (j.status !== "running") { try { localStorage.removeItem("reelnotes_job"); } catch {} }
+    $("stage").textContent = j.stage + "…";
+    if (j.status === "done") {
+      render(j.result.notes + (j.result.transcript
+        ? `\n\n<details><summary>Full transcript</summary>\n\n${j.result.transcript}\n\n</details>` : ""), j.result.file);
+      currentMd = j.result.notes;
+      $("url").value = ""; fileInput.value = ""; showFile();
+      loadHistory();
+      $("result").scrollIntoView({ behavior: "smooth" });
+      return;
+    }
+    if (j.status === "error") throw new Error(j.error);
+  }
+}
+
+function showError(msg) { $("error").textContent = msg; $("error").style.display = "block"; }
+
+async function loadHistory() {
+  try {
+    const list = await (await api("/api/notes")).json();
+    $("history").innerHTML = list.length ? "" : `<p class="sub">Nothing yet.</p>`;
+    list.forEach(n => {
+      const a = document.createElement("a");
+      a.href = "#"; a.textContent = n.title;
+      a.onclick = async (e) => {
+        e.preventDefault();
+        const md = await (await api(`/api/notes/${encodeURIComponent(n.file)}`)).text();
+        render(md, n.file);
+        $("result").scrollIntoView({ behavior: "smooth" });
+      };
+      $("history").appendChild(a);
+    });
+  } catch {}
+}
+loadHistory();
+
+// Shared from Instagram (Android share sheet / iPhone Shortcut) -> start right away.
+(async () => {
+  const q = new URLSearchParams(location.search);
+  const shared = findUrl([q.get("url"), q.get("text"), q.get("title")].filter(Boolean).join(" "));
+  if (shared) {
+    history.replaceState(null, "", "/");
+    $("url").value = shared;
+    $("form").requestSubmit();
+    return;
+  }
+  // Resume a reel that was still processing when the app was closed.
+  let pending = null;
+  try { pending = localStorage.getItem("reelnotes_job"); } catch {}
+  if (pending) {
+    $("go").disabled = true; $("status").classList.add("on"); $("stage").textContent = "Checking on your last reel";
+    try { await poll(pending); } catch (err) { showError(err.message); }
+    finally { $("go").disabled = false; $("status").classList.remove("on"); }
+  }
+})();
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+</script>
+</body>
+</html>

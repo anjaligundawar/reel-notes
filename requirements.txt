@@ -1,0 +1,7 @@
+anthropic==2.16.0
+fastapi==0.165.1
+uvicorn==0.54.0
+python-multipart==0.0.32
+requests==2.34.2
+yt-dlp==2026.11.23
+imageio-ffmpeg==0.8.2
