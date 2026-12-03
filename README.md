@@ -10,7 +10,11 @@ what was said, what was shown on screen, the caption, and a list of every link, 
 3. **Audio:** transcribed with Whisper through Groq (free tier) or OpenAI. Locally it can also run on-device.
 4. **Notes:** Claude (`claude-opus-5-5`) reads the frames, transcript and caption together and writes
    Markdown: title, TL;DR, notes, steps, links & resources (tagged audio / on screen / caption), on-screen text.
-5. Notes are saved and listed under "Saved notes"; you can copy them or download a `.md`.
+5. Claude also picks a **folder** (Recipe, Decoration, Tech, Fitness, or a new one when nothing fits) and the
+   1–4 **key pictures** worth keeping. Everything is saved to Supabase.
+
+The app has three screens: **folders** (home), a **reel page** (notes, steps, links, pictures, link back to
+Instagram, move to another folder) and your **profile** (@username linking to Instagram, all reels newest first).
 
 ## Keys you need
 
@@ -18,10 +22,20 @@ what was said, what was shown on screen, the caption, and a list of every link, 
 |---|---|---|
 | `ANTHROPIC_API_KEY` | Claude, writes the notes | console.anthropic.com → API keys |
 | `GROQ_API_KEY` | Audio transcription (free tier) | console.groq.com → API keys |
+| `SUPABASE_URL` | Where your reels are stored | Supabase → Project Settings → API (Project URL) |
+| `SUPABASE_SERVICE_KEY` | Lets the server read/write your reels | Supabase → Project Settings → API keys → **secret** key (or legacy `service_role`) |
 | `APP_PASSWORD` | Stops strangers using your deployed app | Make one up |
 | `INSTAGRAM_COOKIES` | Optional, helps when Instagram blocks link downloads | See below |
 
 `OPENAI_API_KEY` works instead of `GROQ_API_KEY` if you prefer OpenAI's Whisper.
+
+## Set up Supabase (free, ~3 minutes)
+
+1. Create a free account at supabase.com and a **New project** (any name, pick a region near you).
+2. Open **SQL Editor → New query**, paste the contents of `supabase_setup.sql`, and press **Run**.
+3. Copy the Project URL and the secret key (see table above) for the Render step.
+
+Keep the secret key private: it only goes into Render's environment settings, never into the page.
 
 ## Deploy on Render
 
@@ -31,8 +45,7 @@ what was said, what was shown on screen, the caption, and a list of every link, 
 4. Open the `.onrender.com` URL, enter your password once, and paste reel links. For your phone, see below.
 
 The free plan sleeps after 15 idle minutes, so the first reel after a break takes about a minute longer.
-Saved notes live on the server's disk, which Render's free plan wipes on each redeploy, so download
-anything you want to keep (or ask to add a database / Notion export).
+Your reels live in Supabase, so they survive restarts and redeploys.
 
 ## Use it from your iPhone
 
@@ -71,7 +84,7 @@ export ANTHROPIC_API_KEY=...  GROQ_API_KEY=...
 python app.py                            # open http://localhost:8000
 ```
 
-Locally you can set `COOKIES_FROM_BROWSER=chrome` (or safari / firefox) instead of pasting cookies.
+Without Supabase settings it saves to a local `data/` folder. Locally you can set `COOKIES_FROM_BROWSER=chrome` (or safari / firefox) instead of pasting cookies.
 
 ## Other settings
 

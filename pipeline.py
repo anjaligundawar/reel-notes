@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import glob
+import json
 import os
 import re
 import shutil
@@ -90,6 +91,7 @@ def download_reel(url: str, workdir: Path) -> ReelSource:
         video_path=Path(files[0]),
         caption=(entry.get("description") or info.get("description") or "").strip(),
         author=entry.get("uploader") or entry.get("channel") or info.get("uploader") or "",
+        extra={"author_handle": entry.get("uploader_id") or entry.get("channel") or ""},
         title=entry.get("title") or info.get("title") or "",
         url=url,
         duration=entry.get("duration") or info.get("duration"),
@@ -209,54 +211,84 @@ def transcribe(video: Path) -> str:
 
 # ---------------------------------------------------------------- Claude
 
-SYSTEM = """You turn short-form videos (Instagram reels) into clean, concise study notes.
+DEFAULT_FOLDERS = ["Recipe", "Decoration", "Tech", "Fitness"]
 
-You receive: the post caption, an audio transcript with timestamps, and frames sampled in order from the video.
-Read everything carefully, including on-screen text, slides, code, product names, websites, handles, book covers
-and anything shown in the frames. Combine all sources; don't just summarise the transcript.
+SYSTEM = """You turn short-form videos (Instagram reels) into clean, concise notes for a personal library.
 
-Write Markdown with exactly these sections (omit a section only if it would be empty):
+You receive: the post caption, an audio transcript with timestamps, and frames sampled in order from the video
+(each labelled "Frame N"). Read everything carefully, including on-screen text, slides, code, product names,
+websites, handles, ingredients, measurements and book covers. Combine all sources; don't just summarise the transcript.
 
-# <short descriptive title>
-**TL;DR:** one or two sentences.
+Fill the JSON fields like this:
+- title: short and specific (max ~6 words), e.g. "15-min garlic butter pasta".
+- folder: the best folder for this reel. Prefer one of the existing folders listed by the user. Only if none fits,
+  invent a new short Title Case folder name (1-2 words, e.g. "Travel", "Skincare", "Finance").
+- tldr: one or two sentences.
+- notes_md: Markdown bullets of every concrete fact, tip, number, ingredient, name and recommendation, grouped
+  under bold mini-headings when helpful. No filler, no "the speaker says". Don't repeat the steps here.
+- steps: ordered steps if the reel teaches a process or recipe, else an empty list.
+- links: every link, website, app, tool, book, course, product, account handle, code or other material mentioned.
+  url: only if it literally appears in the caption, audio or frames, or is the obvious official homepage of a
+  well-known product. Never invent URLs; use "" when unsure. source: where it came from.
+- key_frames: the 1-4 frames most worth keeping as pictures (the finished dish, a recipe card, a diagram, a product,
+  a slide full of info). Use the frame numbers. Skip near-duplicates and blurry transition frames.
+- on_screen_text_md: important on-screen text not already covered (quotes, lists, code in code blocks), or "".
 
-## Notes
-Concise bullets grouped under bold mini-headings when helpful. Capture every concrete fact, tip, number,
-step, name and recommendation. No filler, no "the speaker says".
+Be accurate and concise. If something is unclear or cut off, say so briefly rather than guessing."""
 
-## Steps
-A numbered list, only if the reel teaches a process or recipe.
+NOTES_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "title": {"type": "string"},
+        "folder": {"type": "string"},
+        "tldr": {"type": "string"},
+        "notes_md": {"type": "string"},
+        "steps": {"type": "array", "items": {"type": "string"}},
+        "links": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "description": {"type": "string"},
+                    "url": {"type": "string"},
+                    "source": {"type": "string", "enum": ["audio", "on screen", "caption"]},
+                },
+                "required": ["name", "description", "url", "source"],
+                "additionalProperties": False,
+            },
+        },
+        "key_frames": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"frame": {"type": "integer"}, "caption": {"type": "string"}},
+                "required": ["frame", "caption"],
+                "additionalProperties": False,
+            },
+        },
+        "on_screen_text_md": {"type": "string"},
+    },
+    "required": ["title", "folder", "tldr", "notes_md", "steps", "links", "key_frames", "on_screen_text_md"],
+    "additionalProperties": False,
+}
 
-## Links & resources
-Every link, website, app, tool, book, course, product, account handle, code or other material mentioned
-in the audio, on screen, or in the caption. Format: `- **Name** — what it is / why it was mentioned — URL`.
-Only give a URL if it literally appears in the caption, audio or frames, or is the obvious official homepage
-of a well-known product (e.g. notion.so). Never invent URLs. If unsure, write "(search: <query>)" instead.
-Note where it came from in brackets: [caption], [audio], or [on screen].
 
-## On-screen text
-Important text shown in the video that isn't already covered above (quotes, lists, code). Use code blocks for code.
-
-Be accurate and concise. If something is unclear or partly cut off, say so briefly rather than guessing."""
-
-
-def make_notes(src: ReelSource, transcript: str, frames: list[Path]) -> str:
+def make_notes(src: ReelSource, transcript: str, frames: list[Path], folders: list[str]) -> dict:
     client = anthropic.Anthropic()
 
     content: list[dict] = []
     for i, f in enumerate(frames, 1):
-        content.append({"type": "text", "text": f"Frame {i}/{len(frames)}"})
+        content.append({"type": "text", "text": f"Frame {i}"})
         content.append({
             "type": "image",
             "source": {"type": "base64", "media_type": "image/jpeg",
                        "data": base64.standard_b64encode(f.read_bytes()).decode()},
         })
 
-    meta = []
+    meta = [f"Existing folders: {', '.join(folders)}"]
     if src.author:
         meta.append(f"Author: {src.author}")
-    if src.url:
-        meta.append(f"URL: {src.url}")
     if src.duration:
         meta.append(f"Duration: {src.duration:.0f}s")
     content.append({
@@ -274,7 +306,10 @@ def make_notes(src: ReelSource, transcript: str, frames: list[Path]) -> str:
         max_tokens=32000,
         system=SYSTEM,
         thinking={"type": "adaptive"},
-        output_config={"effort": "high"},
+        output_config={
+            "effort": "high",
+            "format": {"type": "json_schema", "schema": NOTES_SCHEMA},
+        },
         betas=["server-side-fallback-2026-07-01"],
         extra_body={"fallbacks": "default"},
         messages=[{"role": "user", "content": content}],
@@ -283,41 +318,80 @@ def make_notes(src: ReelSource, transcript: str, frames: list[Path]) -> str:
 
     if msg.stop_reason == "refusal":
         raise RuntimeError("Claude declined to process this reel.")
+    if msg.stop_reason == "max_tokens":
+        raise RuntimeError("The notes were too long and got cut off. Try again.")
     text = "".join(b.text for b in msg.content if b.type == "text").strip()
-    if not text:
-        raise RuntimeError("Claude returned no notes.")
-    return text
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as e:
+        raise RuntimeError("Claude returned notes in an unexpected format. Try again.") from e
+    data["folder"] = (data.get("folder") or "Other").strip().title()[:30] or "Other"
+    return data
+
+
+def to_markdown(reel: dict) -> str:
+    """Plain Markdown version of a saved reel (for copy / download / share)."""
+    out = [f"# {reel['title']}", "", f"**TL;DR:** {reel['tldr']}", "", "## Notes", reel["notes_md"]]
+    if reel.get("steps"):
+        out += ["", "## Steps"] + [f"{i}. {s}" for i, s in enumerate(reel["steps"], 1)]
+    if reel.get("links"):
+        out += ["", "## Links & resources"]
+        for l in reel["links"]:
+            url = f" — {l['url']}" if l.get("url") else ""
+            out.append(f"- **{l['name']}** — {l['description']}{url} [{l['source']}]")
+    if reel.get("on_screen_text_md"):
+        out += ["", "## On-screen text", reel["on_screen_text_md"]]
+    if reel.get("url"):
+        out += ["", f"Original reel: {reel['url']}"]
+    return "\n".join(out) + "\n"
 
 
 # ---------------------------------------------------------------- orchestration
 
 
 def process(workdir: Path, progress: Progress, url: str | None = None,
-            upload: Path | None = None, caption: str = "") -> dict:
-    if url:
+            upload: Path | None = None, caption: str = "", folders: list[str] | None = None) -> dict:
+    """Returns {"reel": <data to save>, "images": {name: bytes}}."""
+    if upload:
+        src = ReelSource(video_path=upload, caption=caption, url=url or "")
+    elif url:
         progress("Downloading reel")
         src = download_reel(url, workdir)
         if caption and not src.caption:
             src.caption = caption
-    elif upload:
-        src = ReelSource(video_path=upload, caption=caption)
     else:
         raise ValueError("Give a reel link or upload a video.")
 
     progress("Reading frames")
     frames = extract_frames(src.video_path, workdir, src.duration)
+    if not frames:
+        raise RuntimeError("Couldn't read any frames from that video.")
 
     progress("Transcribing audio")
     transcript = transcribe(src.video_path)
 
-    progress(f"Writing notes with Claude ({len(frames)} frames)")
-    notes = make_notes(src, transcript, frames)
+    progress("Writing notes")
+    data = make_notes(src, transcript, frames, folders or DEFAULT_FOLDERS)
 
-    return {
-        "notes": notes,
+    # Keep the pictures Claude picked; fall back to a middle frame for the thumbnail.
+    images: dict[str, bytes] = {}
+    pics = []
+    for k in data.pop("key_frames", [])[:4]:
+        n = k.get("frame", 0)
+        if 1 <= n <= len(frames) and f"pic{n}.jpg" not in images:
+            images[f"pic{n}.jpg"] = frames[n - 1].read_bytes()
+            pics.append({"file": f"pic{n}.jpg", "caption": k.get("caption", "")})
+    thumb = frames[(pics and int(pics[0]["file"][3:-4]) - 1) or len(frames) // 2]
+    images["thumb.jpg"] = thumb.read_bytes()
+
+    reel = {
+        **data,
+        "pictures": pics,
         "transcript": transcript,
         "caption": src.caption,
         "author": src.author,
+        "author_handle": src.extra.get("author_handle", ""),
         "url": src.url,
-        "frames": len(frames),
+        "duration": src.duration,
     }
+    return {"reel": reel, "images": images}
