@@ -1,23 +1,21 @@
-"""Reel -> notes pipeline: fetch video, transcribe audio, sample frames, ask Claude for notes."""
+"""Reel -> notes pipeline: fetch the video, let Gemini watch and listen to it, save notes + key frames."""
 
 from __future__ import annotations
 
-import base64
-import glob
 import json
 import os
 import re
 import shutil
 import subprocess
+import time
+import glob
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-import anthropic
-
-MODEL = os.environ.get("CLAUDE_MODEL", "claude-opus-5-5")
-WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "small")
-MAX_FRAMES = int(os.environ.get("MAX_FRAMES", "24"))
+# Gemini model (free tier in Google AI Studio). Falls back to the next one if a model is busy or unavailable.
+GEMINI_MODELS = [m.strip() for m in os.environ.get(
+    "GEMINI_MODEL", "gemini-3.8-flash,gemini-2.5-flash").split(",") if m.strip()]
 # Optional Instagram login for yt-dlp (Instagram often blocks anonymous downloads from servers):
 #   COOKIES_FROM_BROWSER = "chrome" / "safari" / "firefox"   (local use)
 #   INSTAGRAM_COOKIES     = contents of a Netscape cookies.txt  (deployed use)
@@ -110,131 +108,47 @@ def probe_duration(video: Path) -> float | None:
     return int(h) * 3600 + int(mnt) * 60 + float(s)
 
 
-def extract_frames(video: Path, workdir: Path, duration: float | None) -> list[Path]:
-    """Sample frames evenly, drop near-duplicates, cap the count."""
-    frames_dir = workdir / "frames"
-    frames_dir.mkdir(exist_ok=True)
-    duration = duration or probe_duration(video) or 30.0
-    # Aim for ~2x MAX_FRAMES candidates, then mpdecimate removes repeats.
-    interval = max(0.75, duration / (MAX_FRAMES * 2))
-    vf = (
-        f"fps=1/{interval:.3f},"
-        "mpdecimate=hi=64*24:lo=64*12:frac=0.5,"
-        "scale='min(1024,iw)':-2"
-    )
+def grab_frame(video: Path, seconds: float, out: Path) -> bool:
+    """Save one frame at the given time as a JPEG (max 1280px wide)."""
     subprocess.run(
-        [ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-i", str(video),
-         "-vf", vf, "-fps_mode", "vfr", "-q:v", "4", str(frames_dir / "f_%04d.jpg")],
-        check=True,
+        [ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{max(0.0, seconds):.2f}",
+         "-i", str(video), "-frames:v", "1", "-vf", "scale='min(1280,iw)':-2", "-q:v", "3", str(out)],
+        check=False,
     )
-    frames = sorted(frames_dir.glob("f_*.jpg"))
-    if len(frames) > MAX_FRAMES:  # keep an even spread
-        step = len(frames) / MAX_FRAMES
-        frames = [frames[int(i * step)] for i in range(MAX_FRAMES)]
-    return frames
+    return out.exists() and out.stat().st_size > 0
 
 
-def has_audio(video: Path) -> bool:
-    out = subprocess.run([ffmpeg_exe(), "-i", str(video)], capture_output=True, text=True).stderr
-    return "Audio:" in out
-
-
-# Transcription: a hosted Whisper API (OpenAI-compatible /audio/transcriptions) when a key is set,
-# otherwise local faster-whisper (fine on a laptop, too heavy for small cloud servers).
-GROQ_KEY = os.environ.get("GROQ_API_KEY", "").strip()
-OPENAI_KEY = os.environ.get("OPENAI_API_KEY", "").strip()
-_whisper = None
-
-
-def extract_audio(video: Path) -> Path:
-    out = video.with_name("audio.mp3")
-    subprocess.run(
-        [ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y", "-i", str(video),
-         "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", str(out)],
-        check=True,
-    )
-    return out
-
-
-def _fmt(start: float, text: str) -> str:
-    m, s = divmod(int(start), 60)
-    return f"[{m}:{s:02d}] {text.strip()}"
-
-
-def transcribe_api(audio: Path) -> str:
-    import requests
-
-    if GROQ_KEY:
-        url, key = "https://api.groq.com/openai/v1/audio/transcriptions", GROQ_KEY
-        model = os.environ.get("TRANSCRIBE_MODEL", "whisper-large-v3-turbo")
-    else:
-        url, key = "https://api.openai.com/v1/audio/transcriptions", OPENAI_KEY
-        model = os.environ.get("TRANSCRIBE_MODEL", "whisper-1")
-    url = os.environ.get("TRANSCRIBE_URL", url)
-    with audio.open("rb") as f:
-        r = requests.post(
-            url,
-            headers={"Authorization": f"Bearer {key}"},
-            files={"file": (audio.name, f, "audio/mpeg")},
-            data={"model": model, "response_format": "verbose_json"},
-            timeout=300,
-        )
-    if r.status_code != 200:
-        raise RuntimeError(f"Transcription failed ({r.status_code}): {r.text[:300]}")
-    data = r.json()
-    segs = data.get("segments") or []
-    if segs:
-        return "\n".join(_fmt(sg.get("start", 0), sg.get("text", "")) for sg in segs)
-    return (data.get("text") or "").strip()
-
-
-def transcribe_local(video: Path) -> str:
-    global _whisper
-    from faster_whisper import WhisperModel
-
-    if _whisper is None:
-        _whisper = WhisperModel(WHISPER_MODEL, device="auto", compute_type="int8")
-    segments, _ = _whisper.transcribe(str(video), vad_filter=True)
-    return "\n".join(_fmt(seg.start, seg.text) for seg in segments)
-
-
-def transcribe(video: Path) -> str:
-    if not has_audio(video):
-        return ""
-    if GROQ_KEY or OPENAI_KEY:
-        return transcribe_api(extract_audio(video))
-    try:
-        return transcribe_local(video)
-    except ImportError as e:
-        raise RuntimeError("No transcription set up: add GROQ_API_KEY or OPENAI_API_KEY.") from e
-
-
-# ---------------------------------------------------------------- Claude
+# ---------------------------------------------------------------- Gemini
 
 DEFAULT_FOLDERS = ["Recipe", "Decoration", "Tech", "Fitness"]
 
-SYSTEM = """You turn short-form videos (Instagram reels) into clean, concise notes for a personal library.
-
-You receive: the post caption, an audio transcript with timestamps, and frames sampled in order from the video
-(each labelled "Frame N"). Read everything carefully, including on-screen text, slides, code, product names,
-websites, handles, ingredients, measurements and book covers. Combine all sources; don't just summarise the transcript.
+PROMPT = """You are turning a short video (an Instagram reel) into clean, concise notes for a personal library.
+Watch the whole video and listen to all of the audio. Read every bit of on-screen text, slides, code, product names,
+websites, handles, ingredients, measurements and book covers. Combine the video, the audio and the caption below;
+don't just summarise the speech.
 
 Fill the JSON fields like this:
 - title: short and specific (max ~6 words), e.g. "15-min garlic butter pasta".
-- folder: the best folder for this reel. Prefer one of the existing folders listed by the user. Only if none fits,
-  invent a new short Title Case folder name (1-2 words, e.g. "Travel", "Skincare", "Finance").
+- folder: the best folder for this reel. Prefer one of these existing folders: {folders}.
+  Only if none fits, invent a new short Title Case folder name (1-2 words, e.g. "Travel", "Skincare", "Finance").
 - tldr: one or two sentences.
 - notes_md: Markdown bullets of every concrete fact, tip, number, ingredient, name and recommendation, grouped
   under bold mini-headings when helpful. No filler, no "the speaker says". Don't repeat the steps here.
 - steps: ordered steps if the reel teaches a process or recipe, else an empty list.
 - links: every link, website, app, tool, book, course, product, account handle, code or other material mentioned.
-  url: only if it literally appears in the caption, audio or frames, or is the obvious official homepage of a
-  well-known product. Never invent URLs; use "" when unsure. source: where it came from.
-- key_frames: the 1-4 frames most worth keeping as pictures (the finished dish, a recipe card, a diagram, a product,
-  a slide full of info). Use the frame numbers. Skip near-duplicates and blurry transition frames.
+  url: only if it literally appears in the caption, audio or video, or is the obvious official homepage of a
+  well-known product. Never invent URLs; use "" when unsure. source: where it came from ("audio", "on screen" or "caption").
+- key_moments: the 1-4 moments most worth keeping as pictures (the finished dish, a recipe card, a diagram, a product,
+  a slide full of info), as seconds from the start, with a short caption. Pick sharp, still moments, not transitions.
 - on_screen_text_md: important on-screen text not already covered (quotes, lists, code in code blocks), or "".
+- transcript: what is said in the video, as lines like "[0:12] ...". Empty string if nobody speaks.
 
-Be accurate and concise. If something is unclear or cut off, say so briefly rather than guessing."""
+Be accurate and concise. If something is unclear or cut off, say so briefly rather than guessing.
+
+{meta}
+<caption>
+{caption}
+</caption>"""
 
 NOTES_SCHEMA = {
     "type": "object",
@@ -255,76 +169,89 @@ NOTES_SCHEMA = {
                     "source": {"type": "string", "enum": ["audio", "on screen", "caption"]},
                 },
                 "required": ["name", "description", "url", "source"],
-                "additionalProperties": False,
             },
         },
-        "key_frames": {
+        "key_moments": {
             "type": "array",
             "items": {
                 "type": "object",
-                "properties": {"frame": {"type": "integer"}, "caption": {"type": "string"}},
-                "required": ["frame", "caption"],
-                "additionalProperties": False,
+                "properties": {"seconds": {"type": "number"}, "caption": {"type": "string"}},
+                "required": ["seconds", "caption"],
             },
         },
         "on_screen_text_md": {"type": "string"},
+        "transcript": {"type": "string"},
     },
-    "required": ["title", "folder", "tldr", "notes_md", "steps", "links", "key_frames", "on_screen_text_md"],
-    "additionalProperties": False,
+    "required": ["title", "folder", "tldr", "notes_md", "steps", "links", "key_moments", "on_screen_text_md", "transcript"],
 }
 
 
-def make_notes(src: ReelSource, transcript: str, frames: list[Path], folders: list[str]) -> dict:
-    client = anthropic.Anthropic()
+def _friendly_gemini_error(e: Exception) -> str:
+    code = getattr(e, "code", None)
+    if code == 429:
+        return "Gemini's free limit is used up for now. Wait a minute (or until tomorrow if it's the daily limit) and try again."
+    if code in (401, 403):
+        return "Gemini rejected the API key. Check GEMINI_API_KEY in Render's settings."
+    return f"Gemini couldn't process this reel: {str(e)[:250]}"
 
-    content: list[dict] = []
-    for i, f in enumerate(frames, 1):
-        content.append({"type": "text", "text": f"Frame {i}"})
-        content.append({
-            "type": "image",
-            "source": {"type": "base64", "media_type": "image/jpeg",
-                       "data": base64.standard_b64encode(f.read_bytes()).decode()},
-        })
 
-    meta = [f"Existing folders: {', '.join(folders)}"]
-    if src.author:
-        meta.append(f"Author: {src.author}")
-    if src.duration:
-        meta.append(f"Duration: {src.duration:.0f}s")
-    content.append({
-        "type": "text",
-        "text": (
-            "\n".join(meta)
-            + f"\n\n<caption>\n{src.caption or '(no caption available)'}\n</caption>\n\n"
-            + f"<transcript>\n{transcript or '(no speech detected)'}\n</transcript>\n\n"
-            + "Write the notes now."
-        ),
-    })
+def make_notes(src: ReelSource, folders: list[str], progress: Progress) -> dict:
+    from google import genai
+    from google.genai import errors, types
 
-    with client.beta.messages.stream(
-        model=MODEL,
-        max_tokens=32000,
-        system=SYSTEM,
-        thinking={"type": "adaptive"},
-        output_config={
-            "effort": "high",
-            "format": {"type": "json_schema", "schema": NOTES_SCHEMA},
-        },
-        betas=["server-side-fallback-2026-07-01"],
-        extra_body={"fallbacks": "default"},
-        messages=[{"role": "user", "content": content}],
-    ) as stream:
-        msg = stream.get_final_message()
+    client = genai.Client()  # reads GEMINI_API_KEY from the environment
 
-    if msg.stop_reason == "refusal":
-        raise RuntimeError("Claude declined to process this reel.")
-    if msg.stop_reason == "max_tokens":
-        raise RuntimeError("The notes were too long and got cut off. Try again.")
-    text = "".join(b.text for b in msg.content if b.type == "text").strip()
+    progress("Sending video to Gemini")
+    mime = {".mov": "video/quicktime", ".webm": "video/webm", ".3gp": "video/3gpp"}.get(src.video_path.suffix.lower(), "video/mp4")
+    upload = client.files.upload(file=str(src.video_path), config={"mime_type": mime})
     try:
-        data = json.loads(text)
+        deadline = time.time() + 300
+        while not upload.state or upload.state.name != "ACTIVE":
+            if upload.state and upload.state.name == "FAILED":
+                raise RuntimeError("Gemini couldn't read that video file.")
+            if time.time() > deadline:
+                raise RuntimeError("Gemini took too long to prepare the video. Try again.")
+            time.sleep(3)
+            upload = client.files.get(name=upload.name)
+
+        meta = []
+        if src.author:
+            meta.append(f"Author: {src.author}")
+        if src.duration:
+            meta.append(f"Duration: {src.duration:.0f} seconds")
+        prompt = PROMPT.format(folders=", ".join(folders), meta="\n".join(meta),
+                               caption=src.caption or "(no caption available)")
+
+        progress("Watching and listening")
+        last_err: Exception | None = None
+        for model in GEMINI_MODELS:
+            try:
+                resp = client.models.generate_content(
+                    model=model,
+                    contents=[types.Part.from_uri(file_uri=upload.uri, mime_type=upload.mime_type), prompt],
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        response_json_schema=NOTES_SCHEMA,
+                    ),
+                )
+                break
+            except errors.APIError as e:
+                last_err = e
+                if getattr(e, "code", None) in (429, 404, 500, 503):
+                    continue  # busy, over the free limit, or not available: try the next model
+                raise RuntimeError(_friendly_gemini_error(e)) from e
+        else:
+            raise RuntimeError(_friendly_gemini_error(last_err)) from last_err
+    finally:
+        try:
+            client.files.delete(name=upload.name)
+        except Exception:
+            pass
+
+    try:
+        data = json.loads(resp.text or "")
     except json.JSONDecodeError as e:
-        raise RuntimeError("Claude returned notes in an unexpected format. Try again.") from e
+        raise RuntimeError("Gemini returned notes in an unexpected format. Try again.") from e
     data["folder"] = (data.get("folder") or "Other").strip().title()[:30] or "Other"
     return data
 
@@ -361,33 +288,34 @@ def process(workdir: Path, progress: Progress, url: str | None = None,
             src.caption = caption
     else:
         raise ValueError("Give a reel link or upload a video.")
+    src.duration = src.duration or probe_duration(src.video_path)
 
-    progress("Reading frames")
-    frames = extract_frames(src.video_path, workdir, src.duration)
-    if not frames:
-        raise RuntimeError("Couldn't read any frames from that video.")
+    data = make_notes(src, folders or DEFAULT_FOLDERS, progress)
 
-    progress("Transcribing audio")
-    transcript = transcribe(src.video_path)
-
-    progress("Writing notes")
-    data = make_notes(src, transcript, frames, folders or DEFAULT_FOLDERS)
-
-    # Keep the pictures Claude picked; fall back to a middle frame for the thumbnail.
+    # Grab the pictures Gemini picked; the first one (or the middle of the video) becomes the thumbnail.
+    progress("Saving pictures")
     images: dict[str, bytes] = {}
     pics = []
-    for k in data.pop("key_frames", [])[:4]:
-        n = k.get("frame", 0)
-        if 1 <= n <= len(frames) and f"pic{n}.jpg" not in images:
-            images[f"pic{n}.jpg"] = frames[n - 1].read_bytes()
-            pics.append({"file": f"pic{n}.jpg", "caption": k.get("caption", "")})
-    thumb = frames[(pics and int(pics[0]["file"][3:-4]) - 1) or len(frames) // 2]
-    images["thumb.jpg"] = thumb.read_bytes()
+    dur = src.duration or 0
+    for i, k in enumerate(data.pop("key_moments", [])[:4], 1):
+        t = float(k.get("seconds") or 0)
+        if dur:
+            t = min(t, max(0.0, dur - 0.2))
+        out = workdir / f"pic{i}.jpg"
+        if grab_frame(src.video_path, t, out):
+            images[out.name] = out.read_bytes()
+            pics.append({"file": out.name, "caption": k.get("caption", ""), "seconds": round(t, 1)})
+    if pics:
+        images["thumb.jpg"] = images[pics[0]["file"]]
+    else:
+        thumb = workdir / "thumb.jpg"
+        if not grab_frame(src.video_path, dur / 2 if dur else 1.0, thumb):
+            raise RuntimeError("Couldn't read any frames from that video.")
+        images["thumb.jpg"] = thumb.read_bytes()
 
     reel = {
         **data,
         "pictures": pics,
-        "transcript": transcript,
         "caption": src.caption,
         "author": src.author,
         "author_handle": src.extra.get("author_handle", ""),

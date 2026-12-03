@@ -1,3 +1,0 @@
--r requirements.txt
-# Optional: free on-device transcription when no GROQ/OPENAI key is set (downloads a ~500 MB model once)
-faster-whisper==1.2.1

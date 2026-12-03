@@ -5,9 +5,7 @@ services:
     plan: free           # sleeps after 15 min idle (first request then takes ~1 min); "starter" stays awake
     healthCheckPath: /
     envVars:
-      - key: ANTHROPIC_API_KEY
-        sync: false
-      - key: GROQ_API_KEY
+      - key: GEMINI_API_KEY
         sync: false
       - key: SUPABASE_URL
         sync: false

@@ -436,8 +436,8 @@ function banner(text, isErr = false) {
 }
 
 const STAGE_LABEL = {
-  "Downloading reel": "Fetching the reel", "Reading frames": "Reading the frames", "Transcribing audio": "Listening to the audio",
-  "Writing notes": "Writing your notes", "Saving": "Saving",
+  "Downloading reel": "Fetching the reel", "Sending video to Gemini": "Sending the video",
+  "Watching and listening": "Watching & writing your notes", "Saving pictures": "Saving pictures", "Saving": "Saving",
 };
 async function watch(id) {
   while (true) {

@@ -6,12 +6,12 @@ what was said, what was shown on screen, the caption, and a list of every link, 
 ## How it works
 
 1. **Fetch** the reel with `yt-dlp` (or use the uploaded file) and grab the caption.
-2. **Frames:** `ffmpeg` samples frames across the video and drops near-duplicates (max 24).
-3. **Audio:** transcribed with Whisper through Groq (free tier) or OpenAI. Locally it can also run on-device.
-4. **Notes:** Claude (`claude-opus-5-5`) reads the frames, transcript and caption together and writes
-   Markdown: title, TL;DR, notes, steps, links & resources (tagged audio / on screen / caption), on-screen text.
-5. Claude also picks a **folder** (Recipe, Decoration, Tech, Fitness, or a new one when nothing fits) and the
-   1–4 **key pictures** worth keeping. Everything is saved to Supabase.
+2. **Gemini watches it:** the video is sent to Google's Gemini (free tier), which watches the frames *and* listens
+   to the audio in one go. It returns the transcript, notes, steps, links & resources (tagged audio / on screen /
+   caption), on-screen text, a **folder** (Recipe, Decoration, Tech, Fitness, or a new one), and the 1–4 moments
+   worth keeping as pictures.
+3. **Pictures:** `ffmpeg` grabs those exact moments from the video as JPEGs; the first becomes the thumbnail.
+4. Everything is saved to Supabase.
 
 The look is the **Pastel Kitsune Spirit Card** theme (sage-jade and dusty rose sunburst poster, cream paper, cocoa-plum
 linework; Cormorant Garamond, Quicksand and Noto Serif JP fonts). On a computer it shows inside a phone frame;
@@ -25,14 +25,16 @@ Instagram, move to another folder) and your **profile** (@username linking to In
 
 | Setting | What it's for | Where to get it |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | Claude, writes the notes | console.anthropic.com → API keys |
-| `GROQ_API_KEY` | Audio transcription (free tier) | console.groq.com → API keys |
+| `GEMINI_API_KEY` | Gemini, watches the reel and writes the notes (free) | aistudio.google.com → **Get API key** |
 | `SUPABASE_URL` | Where your reels are stored | Supabase → Project Settings → API (Project URL) |
 | `SUPABASE_SERVICE_KEY` | Lets the server read/write your reels | Supabase → Project Settings → API keys → **secret** key (or legacy `service_role`) |
 | `APP_PASSWORD` | Stops strangers using your deployed app | Make one up |
 | `INSTAGRAM_COOKIES` | Optional, helps when Instagram blocks link downloads | See below |
 
-`OPENAI_API_KEY` works instead of `GROQ_API_KEY` if you prefer OpenAI's Whisper.
+**About Gemini's free tier:** it costs nothing, but Google limits how many requests you can make per minute and per
+day (see your limits at aistudio.google.com/rate-limit). If you hit the limit the app says so; wait and try again.
+On the free tier Google may use what you send to improve its products, and people may review it, so don't send
+private videos. `GEMINI_MODEL` picks the model (default `gemini-3.8-flash`, falling back to `gemini-2.5-flash`).
 
 ## Set up Supabase (free, ~3 minutes)
 
@@ -84,19 +86,14 @@ Instagram often blocks anonymous downloads from cloud servers. Two fixes:
 ## Run locally
 
 ```bash
-pip install -r requirements.txt          # or requirements-local.txt for on-device transcription
-export ANTHROPIC_API_KEY=...  GROQ_API_KEY=...
+pip install -r requirements.txt
+export GEMINI_API_KEY=...
 python app.py                            # open http://localhost:8000
 ```
 
-Without Supabase settings it saves to a local `data/` folder. Locally you can set `COOKIES_FROM_BROWSER=chrome` (or safari / firefox) instead of pasting cookies.
+Without Supabase settings it saves to a local `data/` folder. Locally you can set `COOKIES_FROM_BROWSER=chrome`
+(or safari / firefox) instead of pasting cookies.
 
 ## Other settings
 
-`CLAUDE_MODEL` (default `claude-opus-5-5`), `MAX_FRAMES` (24), `TRANSCRIBE_MODEL`,
-`WHISPER_MODEL` (local, default `small`), `MAX_UPLOAD_MB` (200).
-
-## Cost per reel (rough)
-
-A 60-second reel is about 24 images plus a transcript: roughly 30–40K input tokens and 1–2K output tokens
-to Claude, so a few cents to ~15 cents. Groq transcription is free within its limits.
+`GEMINI_MODEL` (comma-separated list, tried in order), `MAX_UPLOAD_MB` (200).
