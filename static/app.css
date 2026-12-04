@@ -53,8 +53,11 @@ body {
 
 /* ---------- real phone / home-screen app: poster fills the screen ---------- */
 @media (max-width: 600px), (display-mode: standalone) {
+  html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
   body { padding: 0; background: var(--cream-paper); display: block; }
-  #phone-frame { width: 100%; height: 100vh; height: 100dvh; max-height: none; border: 0; border-radius: 0; box-shadow: none; }
+  /* Pinned to the screen so iOS can't leave the page scrolled after the keyboard closes. */
+  #phone-frame { position: fixed; inset: 0; width: auto; max-width: none; height: auto; max-height: none;
+                 border: 0; border-radius: 0; box-shadow: none; }
   #phone-frame::before { display: none; }
   #app-shell { padding: calc(8px + env(safe-area-inset-top)) 11px calc(10px + env(safe-area-inset-bottom)); }
 }

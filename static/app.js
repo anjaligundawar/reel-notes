@@ -500,4 +500,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   if (pending) watch(pending);
 })();
 
+// iOS: after the keyboard closes, snap the page back so nothing stays hidden under the status bar.
+document.addEventListener("focusout", () => setTimeout(() => window.scrollTo(0, 0), 50));
+
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
