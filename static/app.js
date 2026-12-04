@@ -164,12 +164,14 @@ async function home() {
   const [lib, prof] = await Promise.all([getJSON("/api/library"), getJSON("/api/profile")]);
   profile = prof;
   const cards = lib.folders.map((f, i) => {
-    const tiles = [0, 1, 2, 3].map((k) => f.thumbs[k]
-      ? `<button class="tile" data-reel="${esc(f.thumbs[k])}" aria-label="Open reel"><img loading="lazy" src="${img(f.thumbs[k], "thumb.jpg")}" alt=""></button>`
-      : `<button class="tile" data-folder="${esc(f.name)}" aria-label="${esc(f.name)}">${icon(f.name)}</button>`).join("");
+    const tiles = f.count
+      ? `<div class="tiles">${[0, 1, 2, 3].map((k) => f.thumbs[k]
+          ? `<button class="tile" data-reel="${esc(f.thumbs[k])}" aria-label="Open reel"><img loading="lazy" src="${img(f.thumbs[k], "thumb.jpg")}" alt=""></button>`
+          : `<div class="tile blank"></div>`).join("")}</div>`
+      : `<button class="tiles-empty" data-folder="${esc(f.name)}">Empty</button>`;
     return `<div class="cat ${i % 4 === 1 || i % 4 === 2 ? "alt" : ""}">
       <button class="head" data-folder="${esc(f.name)}"><span class="sage-pill">${esc(f.name)}</span>${f.count ? `<span class="count">${f.count}</span>` : ""}</button>
-      <div class="tiles">${tiles}</div></div>`;
+      ${tiles}</div>`;
   }).join("");
   const caption = lib.reels.length
     ? `${plural(lib.reels.length, "reel")} saved · tap ＋ to add another`

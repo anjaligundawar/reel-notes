@@ -343,3 +343,9 @@ input[type=password] { width: 100%; padding: 11px 14px; border: 1.25px solid var
   .banner { margin-top: calc(8px + env(safe-area-inset-top)); }
   .banner:not([hidden]) + .screen { padding-top: 10px; }
 }
+
+/* empty folder: one calm panel with "Empty" in the middle */
+.tiles-empty { aspect-ratio: 1; width: 100%; border-radius: 11px; border: 1.25px dashed var(--cocoa-soft); background: var(--celadon-soft);
+               display: grid; place-items: center; font: 700 12px/1 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--cocoa-soft); }
+.cat.alt .tiles-empty { background: var(--blush-cream); }
+.tile.blank { background: rgba(255,255,255,.35) !important; border-style: dashed; border-color: rgba(88,65,82,.35); }

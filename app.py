@@ -63,7 +63,7 @@ def clean_folder(name: str) -> str:
 
 def folder_names() -> list[str]:
     saved = store.get_setting("folders", None) or list(DEFAULT_FOLDERS)
-    used = [r["folder"] for r in store.list_reels()]
+    used = [r["folder"] for r in reversed(store.list_reels())]  # oldest first
     out: list[str] = []
     for n in saved + used:
         if n and n.lower() not in (x.lower() for x in out):
@@ -93,6 +93,7 @@ def run_job(job_id: str, workdir: Path, **kwargs) -> None:
             reel["created_at"] = now_iso()
             progress("Saving")
             store.save_reel(reel, out["images"])
+            add_folder(reel["folder"])  # remember new folders in the order they were added
         job.update(status="done", stage="Done", reel_id=reel["id"], folder=reel["folder"])
     except Exception as e:
         job.update(status="error", stage="Failed", error=str(e))
