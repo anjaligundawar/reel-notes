@@ -15,7 +15,7 @@ from typing import Callable
 
 # Gemini model (free tier in Google AI Studio). Falls back to the next one if a model is busy or unavailable.
 GEMINI_MODELS = [m.strip() for m in os.environ.get(
-    "GEMINI_MODEL", "gemini-3.8-flash,gemini-2.5-flash").split(",") if m.strip()]
+    "GEMINI_MODEL", "gemini-3.8-flash,gemini-3.5-flash-lite").split(",") if m.strip()]
 # Optional Instagram login for yt-dlp (Instagram often blocks anonymous downloads from servers):
 #   COOKIES_FROM_BROWSER = "chrome" / "safari" / "firefox"   (local use)
 #   INSTAGRAM_COOKIES     = contents of a Netscape cookies.txt  (deployed use)
@@ -224,6 +224,7 @@ def make_notes(src: ReelSource, folders: list[str], progress: Progress) -> dict:
 
         progress("Watching and listening")
         last_err: Exception | None = None
+        tried: list[str] = []
         for model in GEMINI_MODELS:
             try:
                 resp = client.models.generate_content(
@@ -237,11 +238,15 @@ def make_notes(src: ReelSource, folders: list[str], progress: Progress) -> dict:
                 break
             except errors.APIError as e:
                 last_err = e
+                tried.append(f"{model}: {getattr(e, 'code', '?')} {str(getattr(e, 'message', '') or e)[:160]}")
+                print("Gemini model failed ->", tried[-1], flush=True)
                 if getattr(e, "code", None) in (429, 404, 500, 503):
                     continue  # busy, over the free limit, or not available: try the next model
                 raise RuntimeError(_friendly_gemini_error(e)) from e
         else:
-            raise RuntimeError(_friendly_gemini_error(last_err)) from last_err
+            if getattr(last_err, "code", None) == 429:
+                raise RuntimeError(_friendly_gemini_error(last_err)) from last_err
+            raise RuntimeError("Gemini couldn't process this reel. " + " | ".join(tried)) from last_err
     finally:
         try:
             client.files.delete(name=upload.name)

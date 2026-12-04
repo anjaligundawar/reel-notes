@@ -34,7 +34,7 @@ Instagram, move to another folder) and your **profile** (@username linking to In
 **About Gemini's free tier:** it costs nothing, but Google limits how many requests you can make per minute and per
 day (see your limits at aistudio.google.com/rate-limit). If you hit the limit the app says so; wait and try again.
 On the free tier Google may use what you send to improve its products, and people may review it, so don't send
-private videos. `GEMINI_MODEL` picks the model (default `gemini-3.8-flash`, falling back to `gemini-2.5-flash`).
+private videos. `GEMINI_MODEL` picks the model (default `gemini-3.8-flash`, falling back to `gemini-3.5-flash-lite`).
 
 ## Set up Supabase (free, ~3 minutes)
 
