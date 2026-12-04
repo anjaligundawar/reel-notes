@@ -18,6 +18,10 @@ create table if not exists public.settings (
 alter table public.reels enable row level security;
 alter table public.settings enable row level security;
 
+-- Newer Supabase projects don't auto-grant table access to the secret (service_role) key, so grant it.
+grant usage on schema public to service_role;
+grant select, insert, update, delete on public.reels, public.settings to service_role;
+
 -- Private bucket for the key pictures and thumbnails.
 insert into storage.buckets (id, name, public)
 values ('reel-images', 'reel-images', false)
