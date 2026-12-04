@@ -77,6 +77,16 @@
     </div>
 
     <div id="toast" class="toast" hidden></div>
+
+    <div id="lock" class="lock" hidden>
+      <form id="lockForm" class="lock-card soft-card">
+        <div class="lock-crest"><span class="sage-pill">Reel Notes</span></div>
+        <label for="lockInput">Password</label>
+        <input id="lockInput" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go">
+        <button class="pill-btn sage wide" id="lockGo">Unlock</button>
+        <div class="error" id="lockError" hidden>That's not it. Check the APP_PASSWORD you set in Render.</div>
+      </form>
+    </div>
   </div>
 </div>
 

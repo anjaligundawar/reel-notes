@@ -70,28 +70,55 @@ const ls = {
 };
 let pw = ls.get("reelnotes_pw");
 
+// Password gate: one themed screen (no iPhone pop-up, so no auto-capitals or smart quotes),
+// shared by every request that needs it.
+let unlocking = null;
+function askPassword(wrong = false) {
+  if (unlocking) return unlocking;
+  unlocking = new Promise((resolve) => {
+    const lock = $("lock"), input = $("lockInput"), err = $("lockError");
+    lock.hidden = false; err.hidden = !wrong; input.value = "";
+    setTimeout(() => input.focus(), 50);
+    $("lockForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const tryPw = input.value.trim();
+      if (!tryPw) return;
+      $("lockGo").disabled = true;
+      try {
+        const r = await fetch("/api/ping", { headers: { "x-app-password": enc(tryPw) } });
+        if (r.ok) {
+          pw = tryPw; ls.set("reelnotes_pw", pw);
+          lock.hidden = true; unlocking = null; resolve();
+        } else {
+          err.textContent = r.status === 401 ? "That's not it. Check the APP_PASSWORD you set in Render." : "Couldn't reach the app. Try again.";
+          err.hidden = false; input.select();
+        }
+      } catch { err.textContent = "Couldn't reach the app. Try again."; err.hidden = false; }
+      finally { $("lockGo").disabled = false; }
+    };
+  });
+  return unlocking;
+}
+
 async function api(path, opts = {}) {
-  opts.headers = { ...(opts.headers || {}), "x-app-password": pw };
-  if (opts.json !== undefined) {
-    opts.body = JSON.stringify(opts.json);
-    opts.headers["content-type"] = "application/json";
-    delete opts.json;
+  const bodyJson = opts.json;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const o = { ...opts, headers: { ...(opts.headers || {}), "x-app-password": enc(pw) } };
+    if (bodyJson !== undefined) {
+      o.body = JSON.stringify(bodyJson);
+      o.headers["content-type"] = "application/json";
+      delete o.json;
+    }
+    const r = await fetch(path, o);
+    if (r.status === 401) { await askPassword(!!pw); continue; }
+    if (!r.ok) {
+      let msg = "Something went wrong";
+      try { msg = (await r.json()).detail || msg; } catch {}
+      throw new Error(msg);
+    }
+    return r;
   }
-  let r = await fetch(path, opts);
-  if (r.status === 401) {
-    const entered = window.prompt("Password for Reel Notes");
-    if (entered === null) throw new Error("Password needed.");
-    pw = entered; ls.set("reelnotes_pw", pw);
-    opts.headers["x-app-password"] = pw;
-    r = await fetch(path, opts);
-    if (r.status === 401) throw new Error("Wrong password.");
-  }
-  if (!r.ok) {
-    let msg = "Something went wrong";
-    try { msg = (await r.json()).detail || msg; } catch {}
-    throw new Error(msg);
-  }
-  return r;
+  throw new Error("Password needed.");
 }
 const getJSON = async (p) => (await api(p)).json();
 const img = (id, name) => `/api/reels/${enc(id)}/img/${enc(name)}?pw=${enc(pw)}`;
@@ -443,7 +470,7 @@ async function watch(id) {
   while (true) {
     let j;
     try {
-      const r = await fetch(`/api/jobs/${id}`, { headers: { "x-app-password": pw } });
+      const r = await fetch(`/api/jobs/${id}`, { headers: { "x-app-password": enc(pw) } });
       if (r.status === 404) { ls.set("reelnotes_job", ""); banner("That reel was interrupted (the server restarted). Please add it again. Tap to hide.", true); return; }
       j = await r.json();
     } catch { await sleep(3000); continue; }   // offline for a moment: keep trying

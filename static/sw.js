@@ -1,5 +1,5 @@
 // Minimal service worker: makes the app installable and keeps the page shell available offline.
-const CACHE = "reelnotes-v3";
+const CACHE = "reelnotes-v4";
 const SHELL = ["/", "/app.js", "/app.css", "/vendor/marked.min.js", "/vendor/purify.min.js", "/icon-192.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)));

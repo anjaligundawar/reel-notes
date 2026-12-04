@@ -11,6 +11,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
+from urllib.parse import unquote
 
 from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
@@ -20,7 +21,15 @@ import pipeline
 from store import DEFAULT_FOLDERS, get_store, now_iso
 
 BASE = Path(__file__).parent
-APP_PASSWORD = os.environ.get("APP_PASSWORD", "")
+APP_PASSWORD = os.environ.get("APP_PASSWORD", "").strip()
+
+
+def _norm_pw(value: str) -> bytes:
+    """Forgiving match for a personal gate: ignore surrounding spaces, letter case and iPhone smart quotes."""
+    value = value.strip().casefold()
+    for a, b in (("\u2019", "'"), ("\u2018", "'"), ("\u201c", '"'), ("\u201d", '"'), ("\u2014", "--"), ("\u2013", "-")):
+        value = value.replace(a, b)
+    return value.encode()
 MAX_UPLOAD_MB = int(os.environ.get("MAX_UPLOAD_MB", "200"))
 
 app = FastAPI(title="Reel Notes")
@@ -33,10 +42,16 @@ run_lock = threading.Lock()  # one reel at a time keeps memory low on small serv
 async def password_gate(request: Request, call_next):
     """If APP_PASSWORD is set, every /api call must carry it (the page asks once and remembers)."""
     if APP_PASSWORD and request.url.path.startswith("/api/"):
-        given = request.headers.get("x-app-password") or request.query_params.get("pw", "")
-        if not hmac.compare_digest(given.encode(), APP_PASSWORD.encode()):
+        # The page sends the password URL-encoded so any character (emoji, accents) survives the header.
+        given = unquote(request.headers.get("x-app-password", "")) or request.query_params.get("pw", "")
+        if not hmac.compare_digest(_norm_pw(given), _norm_pw(APP_PASSWORD)):
             return JSONResponse({"detail": "Wrong or missing password"}, status_code=401)
     return await call_next(request)
+
+
+@app.get("/api/ping")
+def ping():
+    return {"ok": True}
 
 
 def clean_folder(name: str) -> str:
