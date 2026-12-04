@@ -326,3 +326,20 @@ details.more summary { cursor: pointer; font: 700 12px/1.3 var(--sans); color: v
 .lock-crest { text-align: center; margin-bottom: 14px; }
 input[type=password] { width: 100%; padding: 11px 14px; border: 1.25px solid var(--cocoa-ink); border-radius: 999px;
   background: var(--cream-card); color: var(--cocoa-ink); font: 600 16px/1.3 var(--sans); outline: none; }
+
+/* ---------- full-bleed poster: the pink sunburst IS the background (no box in a box) ---------- */
+#app-shell { padding: 0; }
+.trim { display: none; }
+.poster-card { border: 0; border-radius: 0; box-shadow: none; }
+.screen { padding-top: 46px; }                     /* clears the phone-frame notch on desktop */
+.bracket { bottom: 10px; }
+@media (max-width: 600px), (display-mode: standalone) {
+  #app-shell { padding: 0; }
+  .screen { padding-top: calc(10px + env(safe-area-inset-top));
+            padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  .fab { bottom: calc(26px + env(safe-area-inset-bottom)); }
+  .bracket { bottom: calc(10px + env(safe-area-inset-bottom)); }
+  .toast { bottom: calc(96px + env(safe-area-inset-bottom)); }
+  .banner { margin-top: calc(8px + env(safe-area-inset-top)); }
+  .banner:not([hidden]) + .screen { padding-top: 10px; }
+}
